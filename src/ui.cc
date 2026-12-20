@@ -739,7 +739,7 @@ static void ui_handle_docking(void) {
 
 static void ui_load_callback(const sfdlg_load_response_t* res) {
     if (res->success) {
-        ui_asm_put_source((range_t){
+        ui_asm_put_source({
             .ptr = (void*)res->data.ptr,
             .size = res->data.size,
         });
