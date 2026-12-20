@@ -24,7 +24,7 @@ void pick_init(const pick_desc_t* desc) {
     assert((desc->seg_max_x > 0) && (desc->seg_max_y > 0));
     assert(desc->mesh.tris && (desc->mesh.num_tris > 0));
     assert(desc->grid.cells && (desc->grid.num_cells > 0));
-    assert(desc->grid.num_cells == (desc->grid.num_cells_x * desc->grid.num_cells_y));
+    assert(desc->grid.num_cells == (uint32_t)(desc->grid.num_cells_x * desc->grid.num_cells_y));
     pick.seg_max_x = desc->seg_max_x;
     pick.seg_max_y = desc->seg_max_y;
     for (int i = 0; i < MAX_LAYERS; i++) {
