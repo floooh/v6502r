@@ -132,9 +132,8 @@ const char* ui_asm_source(void) {
     return asm_source();
 }
 
-void ui_asm_put_source(const char* name, range_t src) {
+void ui_asm_put_source(range_t src) {
     assert(state.valid);
-    (void)name;
     if (src.ptr && (src.size > 0)) {
         std::string str((char*)src.ptr, src.size);
         state.editor->SetText(str);

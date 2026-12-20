@@ -15,7 +15,7 @@ void ui_asm_copy(void);
 void ui_asm_paste(void);
 void ui_asm_assemble(void);
 const char* ui_asm_source(void);
-void ui_asm_put_source(const char* name, range_t src);
+void ui_asm_put_source(range_t src);
 bool ui_asm_is_window_focused(void);
 range_t ui_asm_get_binary(void);
 

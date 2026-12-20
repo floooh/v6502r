@@ -12,9 +12,11 @@
 
 #include "sokol_app.h"
 #include "sokol_gfx.h"
+#include "sokol_filedialog.h"
 #include "sokol_imgui.h"
 #include "sokol_gfx_imgui.h"
 #include "sokol_app_imgui.h"
+#include "sokol_log.h"
 
 #define CHIPS_IMPL
 #define CHIPS_UI_IMPL
@@ -182,11 +184,6 @@ static struct {
     bool window_open[UI_WINDOW_NUM];
     bool prev_window_open[UI_WINDOW_NUM];
     struct {
-        bool open_source_hovered;
-        bool save_source_hovered;
-        bool save_binary_hovered;
-        bool save_listing_hovered;
-        bool save_tracelog_hovered;
         bool cut_hovered;
         bool copy_hovered;
         int layer_slider;
@@ -222,6 +219,8 @@ static struct {
     } tracedump;
 } ui;
 
+static void ui_load_source(void);
+static void ui_save_source(bool quick_save);
 static void ui_handle_docking(void);
 static void ui_menu(void);
 static void ui_picking(void);
@@ -377,6 +376,11 @@ void ui_init() {
     sgimgui_setup(&sgimgui_desc);
     sappimgui_setup();
 
+    // setup sokol-filedialog
+    sfdlg_setup({
+        .logger = { .func = slog_func },
+    });
+
     // default window open state
     ui_init_window_open(UI_WINDOW_FLOATING_CONTROLS, true);
     ui_nodeexplorer_init();
@@ -484,6 +488,7 @@ void ui_shutdown() {
     assert(ui.valid);
     sappimgui_shutdown();
     sgimgui_shutdown();
+    sfdlg_shutdown();
     ui_nodeexplorer_discard();
     ui_asm_discard();
     ui_dasm_discard(&ui.dasm);
@@ -641,27 +646,13 @@ bool ui_handle_input(const sapp_event* ev) {
     if (test_alt(ev, SAPP_KEYCODE_E)) {
         ui_toggle_window(UI_WINDOW_NODE_EXPLORER);
     }
-    if (test_click(ev, ui.menu.open_source_hovered) || test_ctrl_shift(ev, SAPP_KEYCODE_O)) {
-        util_html5_load();
-        ui.menu.open_source_hovered = false;
+    if (test_ctrl_shift(ev, SAPP_KEYCODE_O)) {
+        ui_load_source();
         sapp_consume_event();
     }
-    if (test_click(ev, ui.menu.save_source_hovered) || test_ctrl_shift(ev, SAPP_KEYCODE_S)) {
-        util_html5_download_string("source.asm", ui_asm_source());
-        ui.menu.save_source_hovered = false;
+    if (test_ctrl_shift(ev, SAPP_KEYCODE_S)) {
+        ui_save_source(false);
         sapp_consume_event();
-    }
-    if (test_click(ev, ui.menu.save_listing_hovered)) {
-        util_html5_download_string("listing.lst", asm_listing());
-        ui.menu.save_listing_hovered = false;
-    }
-    if (test_click(ev, ui.menu.save_binary_hovered)) {
-        util_html5_download_binary("binary.bin", ui_asm_get_binary());
-        ui.menu.save_binary_hovered = false;
-    }
-    if (test_click(ev, ui.menu.save_tracelog_hovered)) {
-        util_html5_download_string("tracelog.txt", ui_trace_get_dump());
-        ui.menu.save_tracelog_hovered = false;
     }
     if (test_ctrl(ev, SAPP_KEYCODE_Z) || test_ctrl(ev, SAPP_KEYCODE_Y)) {
         ui_undo();
@@ -699,6 +690,7 @@ bool ui_handle_input(const sapp_event* ev) {
 
 void ui_frame() {
     assert(ui.valid);
+    sfdlg_dowork();
     ui.link_hovered = false;
     sappimgui_track_frame();
     simgui_new_frame({ sapp_width(), sapp_height(), sapp_frame_duration(), sapp_dpi_scale() });
@@ -745,27 +737,94 @@ static void ui_handle_docking(void) {
     ImGui::DockSpaceOverViewport(dspace_id, viewport, ImGuiDockNodeFlags_NoDockingOverCentralNode | ImGuiDockNodeFlags_PassthruCentralNode);
 }
 
+static void ui_load_callback(const sfdlg_load_response_t* res) {
+    if (res->success) {
+        ui_asm_put_source((range_t){
+            .ptr = (void*)res->data.ptr,
+            .size = res->data.size,
+        });
+        ui_set_window_open(UI_WINDOW_ASM, true);
+        ui_asm_assemble();
+    }
+}
+
+static void ui_load_source(void) {
+    sfdlg_load({
+        .quick_slot = 0,
+        .max_size = 256 * 1024,
+        .title = "Load Source",
+        .parent_window = sapp_get_platform_window(),
+        .callback = ui_load_callback,
+    });
+}
+
+static void ui_save_source(bool quick_save) {
+    const char* src = ui_asm_source();
+    const size_t len = strlen(src);
+    sfdlg_save({
+        .quick_slot = 0,
+        .quick_save = quick_save,
+        .title = "Save Source",
+        .default_name = "source.asm",
+        .parent_window = sapp_get_platform_window(),
+        .data = { .ptr = src, .size = len },
+    });
+}
+
+static void ui_save_bin(void) {
+    const range_t data = ui_asm_get_binary();
+    sfdlg_save({
+        .quick_slot = 1,
+        .title = "Save Binary",
+        .default_name = "binary.bin",
+        .parent_window = sapp_get_platform_window(),
+        .data = { .ptr = data.ptr, .size = data.size },
+    });
+}
+
+static void ui_save_listing(void) {
+    const char* lst = asm_listing();
+    const size_t len = strlen(lst);
+    sfdlg_save({
+        .quick_slot = 2,
+        .title = "Save Listing",
+        .default_name = "listing.lst",
+        .parent_window = sapp_get_platform_window(),
+        .data = { .ptr = lst, .size = len },
+    });
+}
+
+static void ui_save_tracelog(void) {
+    const char* log = ui_trace_get_dump();
+    const size_t len = strlen(log);
+    sfdlg_save({
+        .quick_slot = 3,
+        .title = "Save Tracelog",
+        .default_name = "tracelog.txt",
+        .parent_window = sapp_get_platform_window(),
+        .data = { .ptr = log, .size = len },
+    });
+}
+
 static void ui_menu(void) {
-    ui.menu.open_source_hovered = false;
-    ui.menu.save_source_hovered = false;
-    ui.menu.save_binary_hovered = false;
-    ui.menu.save_listing_hovered = false;
-    ui.menu.save_tracelog_hovered = false;
     if (ImGui::BeginMainMenuBar()) {
         bool is_osx = util_is_osx();
         if (ImGui::BeginMenu("File")) {
-            // this looks all a bit weired because on the web platforms
-            // these actions must be invoked from within an input handler
-            ImGui::MenuItem("Open Source...", is_osx?"Cmd+Shift+O":"Ctrl+Shift+O");
-            ui.menu.open_source_hovered = ImGui::IsItemHovered();
-            ImGui::MenuItem("Save Source...", is_osx?"Cmd+Shift+S":"Ctrl+Shift+S");
-            ui.menu.save_source_hovered = ImGui::IsItemHovered();
-            ImGui::MenuItem("Save .BIN/.PRG...", 0);
-            ui.menu.save_binary_hovered = ImGui::IsItemHovered();
-            ImGui::MenuItem("Save Listing...", 0);
-            ui.menu.save_listing_hovered = ImGui::IsItemHovered();
-            ImGui::MenuItem("Save Tracelog...", 0);
-            ui.menu.save_tracelog_hovered = ImGui::IsItemHovered();
+            if (ImGui::MenuItem("Open Source...", is_osx?"Cmd+Shift+O":"Ctrl+Shift+O")) {
+                ui_load_source();
+            }
+            if (ImGui::MenuItem("Save Source...", is_osx?"Cmd+Shift+S":"Ctrl+Shift+S")) {
+                ui_save_source(false);
+            }
+            if (ImGui::MenuItem("Save .BIN/.PRG...", 0)) {
+                ui_save_bin();
+            }
+            if (ImGui::MenuItem("Save Listing...", 0)) {
+                ui_save_listing();
+            }
+            if (ImGui::MenuItem("Save Tracelog...", 0)) {
+                ui_save_tracelog();
+            }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit")) {

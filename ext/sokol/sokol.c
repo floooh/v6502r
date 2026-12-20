@@ -9,5 +9,6 @@
 #include "sokol_log.h"
 #include "sokol_glue.h"
 #include "sokol_imgui.h"
+#include "sokol_filedialog.h"
 #include "sokol_gfx_imgui.h"
 #include "sokol_app_imgui.h"

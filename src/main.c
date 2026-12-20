@@ -116,7 +116,7 @@ static void app_init(void) {
     });
     trace_init();
     sim_init();
-    ui_asm_put_source("start", (range_t){ .ptr = (void*)init_src, strlen(init_src) });
+    ui_asm_put_source((range_t){ .ptr = (void*)init_src, strlen(init_src) });
     ui_asm_assemble();
     sim_start();
     trace_store();
